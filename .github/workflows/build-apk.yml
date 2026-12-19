@@ -1,69 +1,49 @@
 
-name: SANZ LAST Z - Build APK
+name: SANZ LAST Z APK BUILDER
 
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract Android project
-        shell: bash
+      - name: Extract Project
         run: |
-          mkdir -p /tmp/sanz-project
-
-          for ZIP in $(find . -maxdepth 1 -iname '*.zip'); do
-            echo "Extracting $ZIP"
-            unzip -oq "$ZIP" -d /tmp/sanz-project
-          done
-
-          PROJECT=$(find /tmp/sanz-project -name settings.gradle.kts -type f -printf '%h\n' | head -n 1)
-
-          if [ -z "$PROJECT" ]; then
-            echo "ERROR: Android project not found"
-            find /tmp/sanz-project -maxdepth 3 -type f
-            exit 1
-          fi
-
+          mkdir -p /tmp/sanz
+          ZIP=$(find . -maxdepth 1 -iname '*.zip' | head -n 1)
+          test -n "$ZIP" || exit 1
+          unzip -oq "$ZIP" -d /tmp/sanz
+          PROJECT=$(find /tmp/sanz -name settings.gradle.kts -printf '%h\n' | head -n 1)
+          test -n "$PROJECT" || exit 1
           echo "PROJECT_DIR=$PROJECT" >> "$GITHUB_ENV"
 
-      - name: Setup Java 17
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK packages
-        shell: bash
+      - name: Setup Android SDK manually
         run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager --install \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+          test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Build APK
-        shell: bash
         run: |
           cd "$PROJECT_DIR"
           gradle assembleDebug
@@ -72,6 +52,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: SANZ-LAST-Z-APK
-          path: /tmp/sanz-project/**/app/build/outputs/apk/debug/*.apk
+          path: /tmp/sanz/**/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 7
