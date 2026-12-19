@@ -1,5 +1,5 @@
 
-name: SANZ LAST Z APK BUILDER
+name: SANZ LAST Z APK
 
 on:
   workflow_dispatch:
@@ -21,27 +21,45 @@ jobs:
         run: |
           mkdir -p /tmp/sanz
           ZIP=$(find . -maxdepth 1 -iname '*.zip' | head -n 1)
-          test -n "$ZIP" || exit 1
+          test -n "$ZIP"
           unzip -oq "$ZIP" -d /tmp/sanz
           PROJECT=$(find /tmp/sanz -name settings.gradle.kts -printf '%h\n' | head -n 1)
-          test -n "$PROJECT" || exit 1
+          test -n "$PROJECT"
           echo "PROJECT_DIR=$PROJECT" >> "$GITHUB_ENV"
 
-      - name: Setup Java
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK manually
+      - name: Setup Android SDK
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
-          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
-          test -n "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses || true
           "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Fix Java and Kotlin targets
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          p = Path(os.environ["PROJECT_DIR"]) / "app/build.gradle.kts"
+          s = p.read_text()
+          fix = """
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          """
+          if "compileOptions {" not in s:
+              s = s.replace("android {", "android {\\n" + fix, 1)
+          p.write_text(s)
+          PY
 
       - name: Build APK
         run: |
